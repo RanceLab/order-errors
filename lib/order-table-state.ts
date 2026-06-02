@@ -2,7 +2,11 @@ import type { GridState } from "ag-grid-community";
 
 export const gridStateCookieName = "legacyTempOrdersGridState";
 export const daysToFetchCookieName = "legacyTempOrdersDaysToFetch";
-export const defaultDaysToFetch = 10;
+export const ignoredOrdersGridStateCookieName =
+  "ignoredLegacyTempOrdersGridState";
+export const ignoredOrdersDaysToFetchCookieName =
+  "ignoredLegacyTempOrdersDaysToFetch";
+export const defaultDaysToFetch = 1;
 export const stateCookieMaxAge = 60 * 60 * 24 * 365;
 
 export function parseDaysToFetch(value: string | undefined) {

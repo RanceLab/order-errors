@@ -14,9 +14,17 @@ type LegacyTempOrderIssueQueryRow = {
   restaurantName: string;
   error: string | null;
   orderNumber: string | null;
+  isIgnoredOnOrderErrors: boolean | null;
 };
 
-export async function getLegacyTempOrderIssues(daysToFetch: number) {
+type UpdateLegacyTempOrderIgnoredStateRow = {
+  id: string;
+};
+
+export async function getLegacyTempOrderIssues(
+  daysToFetch: number,
+  isIgnoredOnOrderErrors = false,
+) {
   const ordersDatabaseUrl = process.env.ORDERS_DATABASE_URL;
 
   if (!ordersDatabaseUrl) {
@@ -40,15 +48,20 @@ export async function getLegacyTempOrderIssues(daysToFetch: number) {
         "updatedAt" at time zone 'UTC' as "updatedAt",
         "restaurantName",
         error,
-        "orderNumber"
+        "orderNumber",
+        "isIgnoredOnOrderErrors"
       from public."LegacyTempOrder"
       where "updatedAt" >=
         (now() at time zone 'UTC') - (${daysToFetch} * interval '1 day')
+        and coalesce("isIgnoredOnOrderErrors", false) = ${isIgnoredOnOrderErrors}
         and (
-          nullif(trim(error), '') is not null
+          ${isIgnoredOnOrderErrors}
           or (
-            "orderStatus" = 'PENDING'
-            and "updatedAt" <= (now() at time zone 'UTC') - interval '5 minutes'
+            nullif(trim(error), '') is not null
+            or (
+              "orderStatus" = 'PENDING'
+              and "updatedAt" <= (now() at time zone 'UTC') - interval '5 minutes'
+            )
           )
         )
       order by "updatedAt" desc
@@ -58,7 +71,34 @@ export async function getLegacyTempOrderIssues(daysToFetch: number) {
       ...row,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
+      isIgnoredOnOrderErrors: row.isIgnoredOnOrderErrors ?? false,
     }));
+  } finally {
+    await sql.end();
+  }
+}
+
+export async function updateLegacyTempOrderIgnoredState(
+  id: string,
+  isIgnoredOnOrderErrors: boolean,
+) {
+  const ordersDatabaseUrl = process.env.ORDERS_DATABASE_URL;
+
+  if (!ordersDatabaseUrl) {
+    throw new Error("ORDERS_DATABASE_URL is not configured.");
+  }
+
+  const sql = postgres(ordersDatabaseUrl, { max: 1 });
+
+  try {
+    const rows = await sql<UpdateLegacyTempOrderIgnoredStateRow[]>`
+      update public."LegacyTempOrder"
+      set "isIgnoredOnOrderErrors" = ${isIgnoredOnOrderErrors}
+      where id = ${id}
+      returning id
+    `;
+
+    return rows.length > 0;
   } finally {
     await sql.end();
   }

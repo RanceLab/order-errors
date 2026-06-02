@@ -1,8 +1,13 @@
-import { getLegacyTempOrderIssues } from "@/lib/orders";
+import {
+  getLegacyTempOrderIssues,
+  updateLegacyTempOrderIgnoredState,
+} from "@/lib/orders";
 
 export async function GET(request: Request) {
-  const daysParam = new URL(request.url).searchParams.get("days") ?? "10";
+  const searchParams = new URL(request.url).searchParams;
+  const daysParam = searchParams.get("days") ?? "10";
   const daysToFetch = Number(daysParam);
+  const isIgnoredOnOrderErrors = searchParams.get("ignored") === "true";
 
   if (
     !Number.isInteger(daysToFetch) ||
@@ -15,7 +20,46 @@ export async function GET(request: Request) {
     );
   }
 
-  const orders = await getLegacyTempOrderIssues(daysToFetch);
+  const orders = await getLegacyTempOrderIssues(
+    daysToFetch,
+    isIgnoredOnOrderErrors,
+  );
 
   return Response.json(orders);
+}
+
+export async function PATCH(request: Request) {
+  let body: unknown;
+
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  if (
+    body === null ||
+    typeof body !== "object" ||
+    !("id" in body) ||
+    typeof body.id !== "string" ||
+    body.id.trim() === "" ||
+    !("isIgnoredOnOrderErrors" in body) ||
+    typeof body.isIgnoredOnOrderErrors !== "boolean"
+  ) {
+    return Response.json(
+      { error: "id and isIgnoredOnOrderErrors are required." },
+      { status: 400 },
+    );
+  }
+
+  const didUpdateOrder = await updateLegacyTempOrderIgnoredState(
+    body.id,
+    body.isIgnoredOnOrderErrors,
+  );
+
+  if (!didUpdateOrder) {
+    return Response.json({ error: "Order not found." }, { status: 404 });
+  }
+
+  return Response.json({ success: true });
 }
