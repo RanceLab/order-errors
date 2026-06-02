@@ -26,8 +26,8 @@ export default async function Home() {
   );
 
   return (
-    <main className="flex flex-1 bg-background px-4 py-8 text-foreground sm:px-6 lg:px-8">
-      <section className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <main className="flex flex-1 bg-background px-4 py-8 text-foreground">
+      <section className="flex w-full flex-col gap-6">
         <RecentLegacyTempOrdersTable
           initialDaysToFetch={initialDaysToFetch}
           initialGridState={initialGridState}

@@ -31,7 +31,6 @@ import {
   stateCookieMaxAge,
 } from "@/lib/order-table-state";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogClose,
@@ -708,7 +707,7 @@ export function RecentLegacyTempOrdersTable({
   });
 
   return (
-    <Card className="p-6">
+    <div className="w-full">
       <LegacyTempOrdersGrid
         title="Order Issues"
         ignored={false}
@@ -785,7 +784,7 @@ export function RecentLegacyTempOrdersTable({
         open={ignoredOrdersDialogOpen}
         onOpenChange={setIgnoredOrdersDialogOpen}
       >
-        <DialogContent className="max-w-[calc(100%-2rem)] border-zinc-200 bg-white text-zinc-950 shadow-2xl xl:max-w-7xl">
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] border-zinc-200 bg-white text-zinc-950 shadow-2xl">
           <LegacyTempOrdersGrid
             title="Ignored Orders"
             ignored
@@ -810,6 +809,6 @@ export function RecentLegacyTempOrdersTable({
           ) : null}
         </DialogContent>
       </Dialog>
-    </Card>
+    </div>
   );
 }
