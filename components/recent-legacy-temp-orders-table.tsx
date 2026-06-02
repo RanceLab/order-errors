@@ -1,15 +1,20 @@
 "use client";
 
 import {
-  AllCommunityModule,
   type ColDef,
   type GridState,
   type GridReadyEvent,
   type ICellRendererParams,
-  ModuleRegistry,
   type StateUpdatedEvent,
+  type ValueFormatterParams,
+  type ValueGetterParams,
   themeQuartz,
 } from "ag-grid-community";
+import {
+  AllEnterpriseModule,
+  LicenseManager,
+  ModuleRegistry,
+} from "ag-grid-enterprise";
 import { AgGridReact } from "ag-grid-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -40,7 +45,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
-ModuleRegistry.registerModules([AllCommunityModule]);
+const agGridLicenseKey = process.env.NEXT_PUBLIC_AG_GRID_LICENSE_KEY;
+
+if (agGridLicenseKey) {
+  LicenseManager.setLicenseKey(agGridLicenseKey);
+}
+
+ModuleRegistry.registerModules([AllEnterpriseModule]);
 
 const dateTimeFormatter = new Intl.DateTimeFormat("en-IN", {
   dateStyle: "medium",
@@ -105,6 +116,16 @@ const defaultColumnDefinition: ColDef<LegacyTempOrderIssue> = {
   sortable: true,
 };
 
+type DetailGridRow = Record<string, unknown>;
+
+const detailGridDefaultColumnDefinition: ColDef<DetailGridRow> = {
+  filter: true,
+  resizable: true,
+  sortable: true,
+  wrapText: true,
+  autoHeight: true,
+};
+
 function saveGridState(cookieName: string, state: GridState) {
   document.cookie = `${cookieName}=${encodeURIComponent(
     JSON.stringify(state),
@@ -123,6 +144,332 @@ function saveDaysToFetch(cookieName: string, daysToFetch: number) {
 
 function getColumnDefinitionId(column: ColDef<LegacyTempOrderIssue>) {
   return column.colId ?? column.field;
+}
+
+function getObjectProperty(value: unknown, key: string) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+
+  return Object.entries(value).find(([entryKey]) => entryKey === key)?.[1];
+}
+
+function getObjectEntries(value: unknown) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return [];
+  }
+
+  return Object.entries(value);
+}
+
+function getFlattenedObjectEntries(
+  value: unknown,
+  parentKey = "",
+): [string, unknown][] {
+  const entries = getObjectEntries(value);
+
+  return entries.flatMap(([key, nestedValue]) => {
+    const nestedKey = parentKey ? `${parentKey}_${key}` : key;
+
+    if (
+      nestedValue !== null &&
+      typeof nestedValue === "object" &&
+      !Array.isArray(nestedValue)
+    ) {
+      return getFlattenedObjectEntries(nestedValue, nestedKey);
+    }
+
+    return [[nestedKey, nestedValue]];
+  });
+}
+
+function getOrderData(value: unknown) {
+  return getObjectProperty(getJsonViewerData(value), "orderData");
+}
+
+function getCustomerData(value: unknown) {
+  return getObjectProperty(getJsonViewerData(value), "customerData");
+}
+
+function getOrderItems(value: unknown) {
+  const orderData = getOrderData(value);
+  const items = getObjectProperty(orderData, "items");
+
+  if (Array.isArray(items)) {
+    return items;
+  }
+
+  return [];
+}
+
+function getOrderPayments(value: unknown) {
+  const orderData = getOrderData(value);
+  const payment = getObjectProperty(orderData, "payment");
+
+  if (Array.isArray(payment)) {
+    return payment;
+  }
+
+  return [];
+}
+
+function getOrderItemColumnIds(items: unknown[]) {
+  const columnIds = new Set<string>();
+
+  for (const item of items) {
+    if (item !== null && typeof item === "object" && !Array.isArray(item)) {
+      for (const key of Object.keys(item)) {
+        columnIds.add(key);
+      }
+    }
+  }
+
+  return Array.from(columnIds);
+}
+
+function getReadableLabel(value: string) {
+  return value
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function formatDetailValue(value: unknown) {
+  if (value !== null && typeof value === "object") {
+    return JSON.stringify(value);
+  }
+
+  return formatCellValue(value);
+}
+
+function KeyValueBadges({ value }: { value: unknown }) {
+  const entries = getFlattenedObjectEntries(value);
+
+  if (entries.length === 0) {
+    return <div className="text-sm text-muted-foreground">No data.</div>;
+  }
+
+  return (
+    <div className="flex max-w-full flex-wrap gap-2 overflow-x-hidden">
+      {entries.map(([key, value]) => (
+        <div
+          className="min-w-0 max-w-full rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+          key={key}
+        >
+          <div className="font-medium text-zinc-500">{getReadableLabel(key)}</div>
+          <div className="mt-1 min-w-0 whitespace-normal break-words text-zinc-950">
+            {formatDetailValue(value)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function getNestedTableColumnIds(items: unknown[]) {
+  const columnIds = new Set<string>();
+
+  for (const item of items) {
+    if (item !== null && typeof item === "object" && !Array.isArray(item)) {
+      for (const key of Object.keys(item)) {
+        columnIds.add(key);
+      }
+    }
+  }
+
+  return Array.from(columnIds);
+}
+
+function getDetailGridRows(items: unknown[]) {
+  const rows: DetailGridRow[] = [];
+
+  for (const item of items) {
+    if (item !== null && typeof item === "object" && !Array.isArray(item)) {
+      rows.push(Object.fromEntries(Object.entries(item)));
+    }
+  }
+
+  return rows;
+}
+
+function DetailGrid({
+  columnDefs,
+  emptyMessage,
+  rowData,
+}: {
+  columnDefs: ColDef<DetailGridRow>[];
+  emptyMessage: string;
+  rowData: DetailGridRow[];
+}) {
+  if (rowData.length === 0 || columnDefs.length === 0) {
+    return <div className="text-sm text-muted-foreground">{emptyMessage}</div>;
+  }
+
+  return (
+    <AgGridReact<DetailGridRow>
+      columnDefs={columnDefs}
+      defaultColDef={detailGridDefaultColumnDefinition}
+      domLayout="autoHeight"
+      rowData={rowData}
+      suppressNoRowsOverlay
+      theme={orderGridTheme}
+      tooltipShowDelay={200}
+    />
+  );
+}
+
+function NestedArrayGrid({ value }: { value: unknown }) {
+  if (!Array.isArray(value) || value.length === 0) {
+    return <span className="text-muted-foreground">None</span>;
+  }
+
+  const columnIds = getNestedTableColumnIds(value);
+  const rowData = getDetailGridRows(value);
+  const columnDefs: ColDef<DetailGridRow>[] = columnIds.map((columnId) => ({
+    colId: columnId,
+    headerName: getReadableLabel(columnId),
+    minWidth: 130,
+    valueGetter: ({ data }: ValueGetterParams<DetailGridRow>) =>
+      getObjectProperty(data, columnId),
+    valueFormatter: ({ value }: ValueFormatterParams<DetailGridRow, unknown>) =>
+      formatDetailValue(value),
+  }));
+
+  return (
+    <div className="min-w-72">
+      <DetailGrid
+        columnDefs={columnDefs}
+        emptyMessage="None"
+        rowData={rowData}
+      />
+    </div>
+  );
+}
+
+function NestedArrayBadges({ value }: { value: unknown }) {
+  if (!Array.isArray(value) || value.length === 0) {
+    return <span className="text-muted-foreground">None</span>;
+  }
+
+  return (
+    <div className="flex max-w-full flex-wrap gap-2 overflow-x-hidden">
+      {value.map((item, index) => {
+        const title = getObjectProperty(item, "title");
+        const itemValue = getObjectProperty(item, "value");
+
+        return (
+          <div
+            className="min-w-0 max-w-full rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-950"
+            key={index}
+          >
+            <span className="break-words">
+              {formatDetailValue(title)}: {formatDetailValue(itemValue)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function OrderItemsGrid({ value }: { value: unknown }) {
+  const items = getOrderItems(value);
+  const rowData = getDetailGridRows(items);
+  const columnIds = getOrderItemColumnIds(items);
+  const columnDefs: ColDef<DetailGridRow>[] = columnIds.map((columnId) => ({
+    colId: columnId,
+    headerName: getReadableLabel(columnId),
+    minWidth:
+      columnId === "charges" ||
+      columnId === "options_to_add" ||
+      columnId === "options_to_remove"
+        ? 320
+        : 140,
+    valueGetter: ({ data }: ValueGetterParams<DetailGridRow>) =>
+      getObjectProperty(data, columnId),
+    cellRenderer:
+      columnId === "charges"
+        ? ({ value }: ICellRendererParams<DetailGridRow, unknown>) => (
+            <NestedArrayBadges value={value} />
+          )
+        : columnId === "options_to_add" || columnId === "options_to_remove"
+          ? ({ value }: ICellRendererParams<DetailGridRow, unknown>) => (
+              <NestedArrayGrid value={value} />
+            )
+          : undefined,
+    valueFormatter:
+      columnId === "charges" ||
+      columnId === "options_to_add" ||
+      columnId === "options_to_remove"
+        ? undefined
+        : ({ value }: ValueFormatterParams<DetailGridRow, unknown>) =>
+            formatDetailValue(value),
+  }));
+
+  return (
+    <DetailGrid
+      columnDefs={columnDefs}
+      emptyMessage="No order items."
+      rowData={rowData}
+    />
+  );
+}
+
+function PaymentBadges({ value }: { value: unknown }) {
+  const payments = getOrderPayments(value);
+
+  if (payments.length === 0) {
+    return <div className="text-sm text-muted-foreground">No payment.</div>;
+  }
+
+  return <KeyValueBadges value={payments[0]} />;
+}
+
+function OrderDetailsPanel({
+  data,
+}: ICellRendererParams<LegacyTempOrderIssue>) {
+  if (!data) {
+    return null;
+  }
+
+  const orderData = getOrderData(data.orderJson);
+  const store = getObjectProperty(orderData, "store");
+  const details = getObjectProperty(orderData, "details");
+  const customerData = getCustomerData(data.orderJson);
+
+  return (
+    <div className="h-[620px] overflow-auto bg-white px-5 py-4 text-zinc-950">
+      <div className="grid gap-6">
+        <div className="grid gap-6">
+          <section>
+            <h3 className="mb-3 text-sm font-semibold">Store</h3>
+            <KeyValueBadges value={store} />
+          </section>
+          <section>
+            <h3 className="mb-3 text-sm font-semibold">Order Details</h3>
+            <KeyValueBadges value={details} />
+          </section>
+        </div>
+        <section>
+          <h3 className="mb-3 text-sm font-semibold">Customer Data</h3>
+          <KeyValueBadges value={customerData} />
+        </section>
+        <section>
+          <h3 className="mb-3 text-sm font-semibold">Payment</h3>
+          <PaymentBadges value={data.orderJson} />
+        </section>
+        <section>
+          <h3 className="mb-3 text-sm font-semibold">Order Items</h3>
+          <OrderItemsGrid value={data.orderJson} />
+        </section>
+        <section>
+          <h3 className="mb-3 text-sm font-semibold">Payment Details</h3>
+          <KeyValueBadges value={getJsonViewerData(data.paymentDetails)} />
+        </section>
+      </div>
+    </div>
+  );
 }
 
 type LegacyTempOrdersGridProps = {
@@ -212,6 +559,27 @@ function LegacyTempOrdersGrid({
           field: "transactionId",
           headerName: "Transaction ID",
           minWidth: 150,
+          pinned: "left",
+          cellRenderer: "agGroupCellRenderer",
+          cellRendererParams: {
+            innerRenderer: ({
+              data,
+              node,
+            }: ICellRendererParams<LegacyTempOrderIssue>) =>
+              data ? (
+                <Button
+                  className="h-auto p-0 font-normal text-zinc-950 hover:text-zinc-950"
+                  type="button"
+                  variant="link"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    node.setExpanded(!node.expanded);
+                  }}
+                >
+                  {data.transactionId}
+                </Button>
+              ) : null,
+          },
         },
         {
           field: "orderJson",
@@ -224,12 +592,13 @@ function LegacyTempOrdersGrid({
               size="sm"
               type="button"
               variant="link"
-              onClick={() =>
+              onClick={(event) => {
+                event.stopPropagation();
                 setJsonDialog({
                   data: getJsonViewerData(data?.orderJson),
                   title: "Order JSON",
-                })
-              }
+                });
+              }}
             >
               View JSON
             </Button>
@@ -256,12 +625,13 @@ function LegacyTempOrdersGrid({
               size="sm"
               type="button"
               variant="link"
-              onClick={() =>
+              onClick={(event) => {
+                event.stopPropagation();
                 setJsonDialog({
                   data: getJsonViewerData(data?.paymentDetails),
                   title: "Payment Details",
-                })
-              }
+                });
+              }}
             >
               View JSON
             </Button>
@@ -323,7 +693,10 @@ function LegacyTempOrdersGrid({
                 size="sm"
                 type="button"
                 variant="outline"
-                onClick={() => onOrderAction(data)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOrderAction(data);
+                }}
               >
                 {orderActionLabel}
               </Button>
@@ -600,8 +973,12 @@ function LegacyTempOrdersGrid({
             ref={gridRef}
             columnDefs={columns}
             defaultColDef={defaultColumnDefinition}
+            detailCellRenderer={OrderDetailsPanel}
+            detailRowHeight={640}
             domLayout={autoHeight ? "autoHeight" : undefined}
+            enableAdvancedFilter
             initialState={gridInitialState}
+            masterDetail
             onGridReady={handleGridReady}
             onStateUpdated={handleStateUpdated}
             overlayNoRowsTemplate={
@@ -785,6 +1162,7 @@ export function RecentLegacyTempOrdersTable({
         onOpenChange={setIgnoredOrdersDialogOpen}
       >
         <DialogContent className="w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] border-zinc-200 bg-white text-zinc-950 shadow-2xl">
+          <DialogTitle className="sr-only">Ignored Orders</DialogTitle>
           <LegacyTempOrdersGrid
             title="Ignored Orders"
             ignored
