@@ -213,7 +213,7 @@ function getOrderPayments(value: unknown) {
   return [];
 }
 
-function getOrderItemColumnIds(items: unknown[]) {
+function getObjectArrayColumnIds(items: unknown[]) {
   const columnIds = new Set<string>();
 
   for (const item of items) {
@@ -267,20 +267,6 @@ function KeyValueBadges({ value }: { value: unknown }) {
   );
 }
 
-function getNestedTableColumnIds(items: unknown[]) {
-  const columnIds = new Set<string>();
-
-  for (const item of items) {
-    if (item !== null && typeof item === "object" && !Array.isArray(item)) {
-      for (const key of Object.keys(item)) {
-        columnIds.add(key);
-      }
-    }
-  }
-
-  return Array.from(columnIds);
-}
-
 function getDetailGridRows(items: unknown[]) {
   const rows: DetailGridRow[] = [];
 
@@ -319,64 +305,53 @@ function DetailGrid({
   );
 }
 
-function NestedArrayGrid({ value }: { value: unknown }) {
+function NestedArrayHtmlTable({ value }: { value: unknown }) {
   if (!Array.isArray(value) || value.length === 0) {
     return <span className="text-muted-foreground">None</span>;
   }
 
-  const columnIds = getNestedTableColumnIds(value);
-  const rowData = getDetailGridRows(value);
-  const columnDefs: ColDef<DetailGridRow>[] = columnIds.map((columnId) => ({
-    colId: columnId,
-    headerName: getReadableLabel(columnId),
-    minWidth: 130,
-    valueGetter: ({ data }: ValueGetterParams<DetailGridRow>) =>
-      getObjectProperty(data, columnId),
-    valueFormatter: ({ value }: ValueFormatterParams<DetailGridRow, unknown>) =>
-      formatDetailValue(value),
-  }));
+  const columnIds = getObjectArrayColumnIds(value);
 
-  return (
-    <div className="min-w-72">
-      <DetailGrid
-        columnDefs={columnDefs}
-        emptyMessage="None"
-        rowData={rowData}
-      />
-    </div>
-  );
-}
-
-function NestedArrayBadges({ value }: { value: unknown }) {
-  if (!Array.isArray(value) || value.length === 0) {
-    return <span className="text-muted-foreground">None</span>;
+  if (columnIds.length === 0) {
+    return <span>{formatDetailValue(value)}</span>;
   }
 
   return (
-    <div className="flex max-w-full flex-wrap gap-2 overflow-x-hidden">
-      {value.map((item, index) => {
-        const title = getObjectProperty(item, "title");
-        const itemValue = getObjectProperty(item, "value");
-
-        return (
-          <div
-            className="min-w-0 max-w-full rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-950"
-            key={index}
-          >
-            <span className="break-words">
-              {formatDetailValue(title)}: {formatDetailValue(itemValue)}
-            </span>
-          </div>
-        );
-      })}
-    </div>
+    <table className="w-full min-w-0 border-collapse text-xs">
+      <thead>
+        <tr>
+          {columnIds.map((columnId) => (
+            <th
+              className="border-b border-zinc-200 px-2 py-1 text-left font-medium text-zinc-500"
+              key={columnId}
+            >
+              {getReadableLabel(columnId)}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {value.map((item, index) => (
+          <tr key={index}>
+            {columnIds.map((columnId) => (
+              <td
+                className="max-w-64 break-words border-b border-zinc-100 px-2 py-1 align-top text-zinc-950"
+                key={columnId}
+              >
+                {formatDetailValue(getObjectProperty(item, columnId))}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
 function OrderItemsGrid({ value }: { value: unknown }) {
   const items = getOrderItems(value);
   const rowData = getDetailGridRows(items);
-  const columnIds = getOrderItemColumnIds(items);
+  const columnIds = getObjectArrayColumnIds(items);
   const columnDefs: ColDef<DetailGridRow>[] = columnIds.map((columnId) => ({
     colId: columnId,
     headerName: getReadableLabel(columnId),
@@ -389,15 +364,13 @@ function OrderItemsGrid({ value }: { value: unknown }) {
     valueGetter: ({ data }: ValueGetterParams<DetailGridRow>) =>
       getObjectProperty(data, columnId),
     cellRenderer:
-      columnId === "charges"
+      columnId === "charges" ||
+      columnId === "options_to_add" ||
+      columnId === "options_to_remove"
         ? ({ value }: ICellRendererParams<DetailGridRow, unknown>) => (
-            <NestedArrayBadges value={value} />
+            <NestedArrayHtmlTable value={value} />
           )
-        : columnId === "options_to_add" || columnId === "options_to_remove"
-          ? ({ value }: ICellRendererParams<DetailGridRow, unknown>) => (
-              <NestedArrayGrid value={value} />
-            )
-          : undefined,
+        : undefined,
     valueFormatter:
       columnId === "charges" ||
       columnId === "options_to_add" ||
