@@ -4,8 +4,6 @@ import { RecentLegacyTempOrdersTable } from "@/components/recent-legacy-temp-ord
 import {
   daysToFetchCookieName,
   gridStateCookieName,
-  ignoredOrdersDaysToFetchCookieName,
-  ignoredOrdersGridStateCookieName,
   parseDaysToFetch,
   parseGridState,
 } from "@/lib/order-table-state";
@@ -18,12 +16,6 @@ export default async function Home() {
   const initialGridState = parseGridState(
     cookieStore.get(gridStateCookieName)?.value,
   );
-  const initialIgnoredOrdersDaysToFetch = parseDaysToFetch(
-    cookieStore.get(ignoredOrdersDaysToFetchCookieName)?.value,
-  );
-  const initialIgnoredOrdersGridState = parseGridState(
-    cookieStore.get(ignoredOrdersGridStateCookieName)?.value,
-  );
 
   return (
     <main className="flex flex-1 bg-background px-4 py-8 text-foreground">
@@ -31,8 +23,6 @@ export default async function Home() {
         <RecentLegacyTempOrdersTable
           initialDaysToFetch={initialDaysToFetch}
           initialGridState={initialGridState}
-          initialIgnoredOrdersDaysToFetch={initialIgnoredOrdersDaysToFetch}
-          initialIgnoredOrdersGridState={initialIgnoredOrdersGridState}
         />
       </section>
     </main>

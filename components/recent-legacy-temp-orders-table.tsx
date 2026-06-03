@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   type ColDef,
   type FilterChangedEvent,
@@ -38,7 +39,7 @@ import {
   ignoredOrdersGridStateCookieName,
   stateCookieMaxAge,
 } from "@/lib/order-table-state";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -464,7 +465,7 @@ type LegacyTempOrdersGridProps = {
   initialGridState?: GridState;
   gridStateCookieName: string;
   daysToFetchCookieName: string;
-  onShowIgnoredOrders?: () => void;
+  ignoredOrdersHref?: string;
   orderActionLabel?: string;
   onOrderAction?: (order: LegacyTempOrderIssue) => void;
   autoHeight?: boolean;
@@ -477,7 +478,7 @@ function LegacyTempOrdersGrid({
   initialGridState,
   gridStateCookieName,
   daysToFetchCookieName,
-  onShowIgnoredOrders,
+  ignoredOrdersHref,
   orderActionLabel,
   onOrderAction,
   autoHeight = true,
@@ -525,6 +526,7 @@ function LegacyTempOrdersGrid({
         `/api/orders?days=${daysToFetch}&ignored=${ignored ? "true" : "false"}`,
         {
           cache: "no-store",
+          credentials: "include",
         },
       );
 
@@ -976,15 +978,13 @@ function LegacyTempOrdersGrid({
           >
             Reset table state
           </Button>
-          {onShowIgnoredOrders ? (
-            <Button
-              size="sm"
-              type="button"
-              variant="outline"
-              onClick={onShowIgnoredOrders}
+          {ignoredOrdersHref ? (
+            <Link
+              className={buttonVariants({ size: "sm", variant: "outline" })}
+              href={ignoredOrdersHref}
             >
               Show ignored orders
-            </Button>
+            </Link>
           ) : null}
         </div>
       </div>
@@ -1014,13 +1014,8 @@ function LegacyTempOrdersGrid({
             onGridReady={handleGridReady}
             onModelUpdated={handleModelUpdated}
             onStateUpdated={handleStateUpdated}
-            overlayNoRowsTemplate={
-              ignored
-                ? "<span>No ignored orders for the selected duration.</span>"
-                : "<span>No orders for the selected duration.</span>"
-            }
             rowData={orders}
-            suppressNoRowsOverlay={isFetching}
+            suppressNoRowsOverlay
             theme={orderGridTheme}
             tooltipShowDelay={200}
           />
@@ -1028,6 +1023,15 @@ function LegacyTempOrdersGrid({
             <div className="absolute inset-x-0 top-16 z-10 flex justify-center">
               <div className="rounded-md border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-700 shadow-sm">
                 {isPending ? "Loading orders..." : "Refreshing orders..."}
+              </div>
+            </div>
+          ) : null}
+          {!isFetching && orders.length === 0 ? (
+            <div className="pointer-events-none absolute inset-x-0 top-32 z-10 flex justify-center">
+              <div className="rounded-md border border-zinc-200 bg-white px-4 py-2 text-sm text-zinc-700 shadow-sm">
+                {ignored
+                  ? "No ignored orders for the selected duration."
+                  : "No orders for the selected duration."}
               </div>
             </div>
           ) : null}
@@ -1068,27 +1072,10 @@ function LegacyTempOrdersGrid({
   );
 }
 
-type RecentLegacyTempOrdersTableProps = {
-  initialDaysToFetch: number;
-  initialGridState?: GridState;
-  initialIgnoredOrdersDaysToFetch: number;
-  initialIgnoredOrdersGridState?: GridState;
-};
-
-export function RecentLegacyTempOrdersTable({
-  initialDaysToFetch,
-  initialGridState,
-  initialIgnoredOrdersDaysToFetch,
-  initialIgnoredOrdersGridState,
-}: RecentLegacyTempOrdersTableProps) {
-  "use no memo";
-
+function useUpdateOrderIgnoredStateMutation(onSuccess?: () => void) {
   const queryClient = useQueryClient();
-  const [ignoredOrdersDialogOpen, setIgnoredOrdersDialogOpen] = useState(false);
-  const [orderToIgnore, setOrderToIgnore] =
-    useState<LegacyTempOrderIssue | null>(null);
 
-  const updateOrderIgnoredStateMutation = useMutation({
+  return useMutation({
     mutationFn: async ({
       orderId,
       isIgnoredOnOrderErrors,
@@ -1101,6 +1088,7 @@ export function RecentLegacyTempOrdersTable({
         headers: {
           "Content-Type": "application/json",
         },
+        credentials: "include",
         body: JSON.stringify({ id: orderId, isIgnoredOnOrderErrors }),
       });
 
@@ -1109,12 +1097,29 @@ export function RecentLegacyTempOrdersTable({
       }
     },
     onSuccess: async () => {
-      setOrderToIgnore(null);
+      onSuccess?.();
       await queryClient.invalidateQueries({
         queryKey: ["legacy-temp-orders"],
       });
     },
   });
+}
+
+type RecentLegacyTempOrdersTableProps = {
+  initialDaysToFetch: number;
+  initialGridState?: GridState;
+};
+
+export function RecentLegacyTempOrdersTable({
+  initialDaysToFetch,
+  initialGridState,
+}: RecentLegacyTempOrdersTableProps) {
+  "use no memo";
+
+  const [orderToIgnore, setOrderToIgnore] =
+    useState<LegacyTempOrderIssue | null>(null);
+  const updateOrderIgnoredStateMutation =
+    useUpdateOrderIgnoredStateMutation(() => setOrderToIgnore(null));
 
   return (
     <div className="w-full">
@@ -1130,7 +1135,7 @@ export function RecentLegacyTempOrdersTable({
           updateOrderIgnoredStateMutation.reset();
           setOrderToIgnore(order);
         }}
-        onShowIgnoredOrders={() => setIgnoredOrdersDialogOpen(true)}
+        ignoredOrdersHref="/ignored-orders"
       />
       <Dialog
         open={orderToIgnore !== null}
@@ -1190,36 +1195,46 @@ export function RecentLegacyTempOrdersTable({
           </div>
         </DialogContent>
       </Dialog>
-      <Dialog
-        open={ignoredOrdersDialogOpen}
-        onOpenChange={setIgnoredOrdersDialogOpen}
-      >
-        <DialogContent className="w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] border-zinc-200 bg-white text-zinc-950 shadow-2xl">
-          <DialogTitle className="sr-only">Ignored Orders</DialogTitle>
-          <LegacyTempOrdersGrid
-            title="Ignored Orders"
-            ignored
-            initialDaysToFetch={initialIgnoredOrdersDaysToFetch}
-            initialGridState={initialIgnoredOrdersGridState}
-            gridStateCookieName={ignoredOrdersGridStateCookieName}
-            daysToFetchCookieName={ignoredOrdersDaysToFetchCookieName}
-            orderActionLabel="Restore"
-            onOrderAction={(order) => {
-              updateOrderIgnoredStateMutation.reset();
-              updateOrderIgnoredStateMutation.mutate({
-                orderId: order.id,
-                isIgnoredOnOrderErrors: false,
-              });
-            }}
-            autoHeight={false}
-          />
-          {updateOrderIgnoredStateMutation.isError && !orderToIgnore ? (
-            <div className="text-sm text-destructive">
-              {updateOrderIgnoredStateMutation.error.message}
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+    </div>
+  );
+}
+
+type IgnoredLegacyTempOrdersTableProps = {
+  initialDaysToFetch: number;
+  initialGridState?: GridState;
+};
+
+export function IgnoredLegacyTempOrdersTable({
+  initialDaysToFetch,
+  initialGridState,
+}: IgnoredLegacyTempOrdersTableProps) {
+  "use no memo";
+
+  const updateOrderIgnoredStateMutation = useUpdateOrderIgnoredStateMutation();
+
+  return (
+    <div className="w-full">
+      <LegacyTempOrdersGrid
+        title="Ignored Orders"
+        ignored
+        initialDaysToFetch={initialDaysToFetch}
+        initialGridState={initialGridState}
+        gridStateCookieName={ignoredOrdersGridStateCookieName}
+        daysToFetchCookieName={ignoredOrdersDaysToFetchCookieName}
+        orderActionLabel="Restore"
+        onOrderAction={(order) => {
+          updateOrderIgnoredStateMutation.reset();
+          updateOrderIgnoredStateMutation.mutate({
+            orderId: order.id,
+            isIgnoredOnOrderErrors: false,
+          });
+        }}
+      />
+      {updateOrderIgnoredStateMutation.isError ? (
+        <div className="text-sm text-destructive">
+          {updateOrderIgnoredStateMutation.error.message}
+        </div>
+      ) : null}
     </div>
   );
 }
