@@ -100,6 +100,14 @@ function getJsonViewerData(value: unknown) {
   return { value };
 }
 
+function stringifyJsonColumnValue(value: unknown) {
+  if (value == null || value === "") {
+    return "";
+  }
+
+  return JSON.stringify(getJsonViewerData(value));
+}
+
 const orderGridTheme = themeQuartz.withParams({
   accentColor: "#171717",
   backgroundColor: "#ffffff",
@@ -563,9 +571,13 @@ function LegacyTempOrdersGrid({
           },
         },
         {
-          field: "orderJson",
+          cellDataType: false,
+          colId: "orderJson",
           headerName: "Order JSON",
+          filter: "agTextColumnFilter",
           minWidth: 140,
+          valueGetter: ({ data }) => stringifyJsonColumnValue(data?.orderJson),
+          valueFormatter: ({ value }) => formatCellValue(value),
           cellRenderer: ({
             data,
           }: ICellRendererParams<LegacyTempOrderIssue>) => (
@@ -596,9 +608,14 @@ function LegacyTempOrdersGrid({
           minWidth: 160,
         },
         {
-          field: "paymentDetails",
+          cellDataType: false,
+          colId: "paymentDetails",
           headerName: "Payment Details",
+          filter: "agTextColumnFilter",
           minWidth: 160,
+          valueGetter: ({ data }) =>
+            stringifyJsonColumnValue(data?.paymentDetails),
+          valueFormatter: ({ value }) => formatCellValue(value),
           cellRenderer: ({
             data,
           }: ICellRendererParams<LegacyTempOrderIssue>) => (

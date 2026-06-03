@@ -54,6 +54,22 @@ export async function getLegacyTempOrderIssues(
       where "updatedAt" >=
         (now() at time zone 'UTC') - (${daysToFetch} * interval '1 day')
         and coalesce("isIgnoredOnOrderErrors", false) = ${isIgnoredOnOrderErrors}
+        and not (
+          coalesce("orderJson" #>> '{orderData,payment,id}', '') =
+            'add-payement-ref'
+          or exists (
+            select 1
+            from jsonb_array_elements(
+              case
+                when jsonb_typeof("orderJson" #> '{orderData,payment}') =
+                  'array'
+                then "orderJson" #> '{orderData,payment}'
+                else '[]'
+              end
+            ) as payment
+            where payment ->> 'id' = 'add-payement-ref'
+          )
+        )
         and (
           ${isIgnoredOnOrderErrors}
           or (
