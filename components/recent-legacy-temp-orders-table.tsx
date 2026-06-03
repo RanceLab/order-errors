@@ -20,7 +20,7 @@ import {
 } from "ag-grid-enterprise";
 import { AgGridReact } from "ag-grid-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   allExpanded,
   defaultStyles,
@@ -468,6 +468,7 @@ type LegacyTempOrdersGridProps = {
   orderActionLabel?: string;
   onOrderAction?: (order: LegacyTempOrderIssue) => void;
   autoHeight?: boolean;
+  layoutResetKey?: number;
 };
 
 function LegacyTempOrdersGrid({
@@ -481,6 +482,7 @@ function LegacyTempOrdersGrid({
   orderActionLabel,
   onOrderAction,
   autoHeight = true,
+  layoutResetKey = 0,
 }: LegacyTempOrdersGridProps) {
   "use no memo";
 
@@ -1000,7 +1002,7 @@ function LegacyTempOrdersGrid({
         >
           <AgGridReact
             cellSelection
-            key={gridKey}
+            key={`${gridKey}-${layoutResetKey}`}
             ref={gridRef}
             columnDefs={columns}
             defaultColDef={defaultColumnDefinition}
@@ -1085,6 +1087,8 @@ export function RecentLegacyTempOrdersTable({
 
   const queryClient = useQueryClient();
   const [ignoredOrdersDialogOpen, setIgnoredOrdersDialogOpen] = useState(false);
+  const [ignoredOrdersGridLayoutResetKey, setIgnoredOrdersGridLayoutResetKey] =
+    useState(0);
   const [orderToIgnore, setOrderToIgnore] =
     useState<LegacyTempOrderIssue | null>(null);
 
@@ -1115,6 +1119,18 @@ export function RecentLegacyTempOrdersTable({
       });
     },
   });
+
+  useEffect(() => {
+    if (!ignoredOrdersDialogOpen) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      setIgnoredOrdersGridLayoutResetKey((currentKey) => currentKey + 1);
+    }, 100);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [ignoredOrdersDialogOpen]);
 
   return (
     <div className="w-full">
@@ -1203,6 +1219,7 @@ export function RecentLegacyTempOrdersTable({
             initialGridState={initialIgnoredOrdersGridState}
             gridStateCookieName={ignoredOrdersGridStateCookieName}
             daysToFetchCookieName={ignoredOrdersDaysToFetchCookieName}
+            layoutResetKey={ignoredOrdersGridLayoutResetKey}
             orderActionLabel="Restore"
             onOrderAction={(order) => {
               updateOrderIgnoredStateMutation.reset();
