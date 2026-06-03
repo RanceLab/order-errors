@@ -94,6 +94,61 @@ export async function getLegacyTempOrderIssues(
   }
 }
 
+export async function searchLegacyTempOrders(searchTerm: string) {
+  const ordersDatabaseUrl = process.env.ORDERS_DATABASE_URL;
+
+  if (!ordersDatabaseUrl) {
+    throw new Error("ORDERS_DATABASE_URL is not configured.");
+  }
+
+  const normalizedSearchTerm = searchTerm.trim();
+
+  if (!normalizedSearchTerm) {
+    return [];
+  }
+
+  const sql = postgres(ordersDatabaseUrl, { max: 1 });
+  const searchPattern = `%${normalizedSearchTerm}%`;
+
+  try {
+    const rows = await sql<LegacyTempOrderIssueQueryRow[]>`
+      select
+        id,
+        "transactionId",
+        "orderJson",
+        "paymentStatus",
+        "orderStatus",
+        "paymentDetails",
+        "eBillId",
+        "eBillHtml",
+        "createdAt" at time zone 'UTC' as "createdAt",
+        "updatedAt" at time zone 'UTC' as "updatedAt",
+        "restaurantName",
+        error,
+        "orderNumber",
+        "isIgnoredOnOrderErrors"
+      from public."LegacyTempOrder"
+      where
+        "updatedAt" >= (now() at time zone 'UTC') - (100 * interval '1 day')
+        and (
+          "transactionId" ilike ${searchPattern}
+          or "orderJson"::text ilike ${searchPattern}
+          or coalesce("paymentDetails"::text, '') ilike ${searchPattern}
+        )
+      order by "updatedAt" desc
+    `;
+
+    return rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      isIgnoredOnOrderErrors: row.isIgnoredOnOrderErrors ?? false,
+    }));
+  } finally {
+    await sql.end();
+  }
+}
+
 export async function updateLegacyTempOrderIgnoredState(
   id: string,
   isIgnoredOnOrderErrors: boolean,

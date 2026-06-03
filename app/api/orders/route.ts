@@ -1,10 +1,26 @@
 import {
   getLegacyTempOrderIssues,
+  searchLegacyTempOrders,
   updateLegacyTempOrderIgnoredState,
 } from "@/lib/orders";
 
 export async function GET(request: Request) {
   const searchParams = new URL(request.url).searchParams;
+  const searchTerm = searchParams.get("search")?.trim();
+
+  if (searchTerm !== undefined) {
+    if (!searchTerm) {
+      return Response.json(
+        { error: "search must not be empty." },
+        { status: 400 },
+      );
+    }
+
+    const orders = await searchLegacyTempOrders(searchTerm);
+
+    return Response.json(orders);
+  }
+
   const daysParam = searchParams.get("days") ?? "10";
   const daysToFetch = Number(daysParam);
   const isIgnoredOnOrderErrors = searchParams.get("ignored") === "true";

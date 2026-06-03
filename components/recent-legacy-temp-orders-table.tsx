@@ -460,28 +460,32 @@ function OrderDetailsPanel({
 
 type LegacyTempOrdersGridProps = {
   title: string;
-  ignored: boolean;
+  ignored?: boolean;
   initialDaysToFetch: number;
   initialGridState?: GridState;
-  gridStateCookieName: string;
-  daysToFetchCookieName: string;
+  gridStateCookieName?: string;
+  daysToFetchCookieName?: string;
   ignoredOrdersHref?: string;
+  allOrdersLookupHref?: string;
   orderActionLabel?: string;
   onOrderAction?: (order: LegacyTempOrderIssue) => void;
   autoHeight?: boolean;
+  searchOnly?: boolean;
 };
 
 function LegacyTempOrdersGrid({
   title,
-  ignored,
+  ignored = false,
   initialDaysToFetch,
   initialGridState,
   gridStateCookieName,
   daysToFetchCookieName,
   ignoredOrdersHref,
+  allOrdersLookupHref,
   orderActionLabel,
   onOrderAction,
   autoHeight = true,
+  searchOnly = false,
 }: LegacyTempOrdersGridProps) {
   "use no memo";
 
@@ -504,6 +508,8 @@ function LegacyTempOrdersGrid({
   const [daysInput, setDaysInput] = useState(String(initialDaysToFetch));
   const [daysDialogOpen, setDaysDialogOpen] = useState(false);
   const [columnDialogOpen, setColumnDialogOpen] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
   const [filteredOrderCount, setFilteredOrderCount] = useState<
     number | undefined
   >(undefined);
@@ -520,10 +526,14 @@ function LegacyTempOrdersGrid({
     isFetching,
     isPending,
   } = useQuery({
-    queryKey: ["legacy-temp-orders", ignored, daysToFetch],
+    queryKey: searchOnly
+      ? ["legacy-temp-orders-search", searchTerm]
+      : ["legacy-temp-orders", ignored, daysToFetch],
     queryFn: async (): Promise<LegacyTempOrderIssuesResponse> => {
       const response = await fetch(
-        `/api/orders?days=${daysToFetch}&ignored=${ignored ? "true" : "false"}`,
+        searchOnly
+          ? `/api/orders?search=${encodeURIComponent(searchTerm)}`
+          : `/api/orders?days=${daysToFetch}&ignored=${ignored ? "true" : "false"}`,
         {
           cache: "no-store",
           credentials: "include",
@@ -532,7 +542,9 @@ function LegacyTempOrdersGrid({
 
       if (!response.ok) {
         throw new Error(
-          ignored
+          searchOnly
+            ? "Unable to search legacy temp orders."
+            : ignored
             ? "Unable to load ignored legacy temp orders."
             : "Unable to load legacy temp order issues.",
         );
@@ -540,7 +552,8 @@ function LegacyTempOrdersGrid({
 
       return response.json();
     },
-    refetchInterval: 5000,
+    enabled: !searchOnly || searchTerm.trim() !== "",
+    refetchInterval: searchOnly ? false : 5000,
   });
 
   const columns = useMemo<ColDef<LegacyTempOrderIssue>[]>(
@@ -755,7 +768,10 @@ function LegacyTempOrdersGrid({
 
   const handleStateUpdated = useCallback(
     (event: StateUpdatedEvent<LegacyTempOrderIssue>) => {
-      saveGridState(gridStateCookieName, event.state);
+      if (gridStateCookieName) {
+        saveGridState(gridStateCookieName, event.state);
+      }
+
       setHiddenColumnIds(event.state.columnVisibility?.hiddenColIds ?? []);
       setPinnedColumnIds({
         left: event.state.columnPinning?.leftColIds ?? [],
@@ -766,7 +782,10 @@ function LegacyTempOrdersGrid({
   );
 
   const resetTableState = () => {
-    deleteSavedGridState(gridStateCookieName);
+    if (gridStateCookieName) {
+      deleteSavedGridState(gridStateCookieName);
+    }
+
     setGridInitialState(undefined);
     setHiddenColumnIds([]);
     setPinnedColumnIds({
@@ -779,218 +798,275 @@ function LegacyTempOrdersGrid({
   };
 
   const displayedOrderCount = filteredOrderCount ?? orders.length;
+  const hasSubmittedSearch = searchTerm.trim() !== "";
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold leading-none">
-          {title}{" "}
-          {isFilterActive
-            ? `(${displayedOrderCount} filtered / ${orders.length} total)`
-            : `(${orders.length} total)`}
-        </h2>
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-muted-foreground">
-            {isPending ? "Loading..." : isFetching ? "Refreshing..." : " "}
-          </span>
-          <Dialog
-            open={daysDialogOpen}
-            onOpenChange={(open) => {
-              setDaysDialogOpen(open);
-
-              if (open) {
-                setDaysInput(String(daysToFetch));
-              }
-            }}
+      {searchOnly ? (
+        <form
+          className="mb-4 flex w-full flex-col gap-3 sm:flex-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setFilteredOrderCount(undefined);
+            setIsFilterActive(false);
+            setSearchTerm(searchInput.trim());
+          }}
+        >
+          <Input
+            className="h-10 min-w-0 flex-1 bg-white sm:w-auto"
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="Search last 100 days by transaction ID, order JSON, or payment JSON"
+            value={searchInput}
+          />
+          <Button
+            className="h-10 shrink-0 sm:w-32"
+            disabled={!searchInput.trim()}
+            type="submit"
           >
-            <Button
-              size="sm"
-              type="button"
-              variant="outline"
-              onClick={() => setDaysDialogOpen(true)}
-            >
-              {daysToFetch} {daysToFetch === 1 ? "day" : "days"}
-            </Button>
-            <DialogContent className="max-w-sm border-zinc-200 bg-white text-zinc-950 shadow-2xl">
-              <DialogHeader>
-                <DialogTitle>Set days</DialogTitle>
-              </DialogHeader>
-              <form
-                className="grid gap-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
+            Search
+          </Button>
+        </form>
+      ) : null}
+      {!searchOnly || hasSubmittedSearch ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold leading-none">
+            {title}{" "}
+            {isFilterActive
+              ? `(${displayedOrderCount} filtered / ${orders.length} total)`
+              : `(${orders.length} total)`}
+          </h2>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted-foreground">
+              {isPending ? "Loading..." : isFetching ? "Refreshing..." : " "}
+            </span>
+            {!searchOnly ? (
+              <>
+                <Dialog
+                  open={daysDialogOpen}
+                  onOpenChange={(open) => {
+                    setDaysDialogOpen(open);
 
-                  const nextDaysToFetch = Number(daysInput);
-
-                  if (
-                    Number.isInteger(nextDaysToFetch) &&
-                    nextDaysToFetch >= 1 &&
-                    nextDaysToFetch <= 100
-                  ) {
-                    saveDaysToFetch(daysToFetchCookieName, nextDaysToFetch);
-                    setDaysToFetch(nextDaysToFetch);
-                    setDaysDialogOpen(false);
-                  }
-                }}
-              >
-                <label className="grid gap-2 text-sm">
-                  <span>Days (1 to 100)</span>
-                  <Input
-                    max={100}
-                    min={1}
-                    onChange={(event) => setDaysInput(event.target.value)}
-                    required
-                    step={1}
-                    type="number"
-                    value={daysInput}
-                  />
-                </label>
-                <div className="flex justify-end">
-                  <Button
-                    disabled={
-                      !Number.isInteger(Number(daysInput)) ||
-                      Number(daysInput) < 1 ||
-                      Number(daysInput) > 100
+                    if (open) {
+                      setDaysInput(String(daysToFetch));
                     }
-                    type="submit"
+                  }}
+                >
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                    onClick={() => setDaysDialogOpen(true)}
                   >
-                    Save
+                    {daysToFetch} {daysToFetch === 1 ? "day" : "days"}
                   </Button>
-                </div>
-              </form>
-            </DialogContent>
-          </Dialog>
-          <Dialog open={columnDialogOpen} onOpenChange={setColumnDialogOpen}>
-            <Button
-              size="sm"
-              type="button"
-              variant="outline"
-              onClick={() => setColumnDialogOpen(true)}
-            >
-              Columns
-            </Button>
-            <DialogContent className="max-w-2xl border-zinc-200 bg-white text-zinc-950 shadow-2xl">
-              <DialogHeader>
-                <DialogTitle>Select columns</DialogTitle>
-              </DialogHeader>
-              <div className="grid gap-3">
-                {columns.flatMap((column) => {
-                  const columnId = getColumnDefinitionId(column);
+                  <DialogContent className="max-w-sm border-zinc-200 bg-white text-zinc-950 shadow-2xl">
+                    <DialogHeader>
+                      <DialogTitle>Set days</DialogTitle>
+                    </DialogHeader>
+                    <form
+                      className="grid gap-4"
+                      onSubmit={(event) => {
+                        event.preventDefault();
 
-                  if (!columnId) {
-                    return [];
-                  }
+                        const nextDaysToFetch = Number(daysInput);
 
-                  return [
-                    <div
-                      className="grid gap-3 rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm sm:grid-cols-[1fr_auto_auto]"
-                      key={columnId}
-                    >
-                      <label className="flex items-center justify-between gap-3">
-                        <span>{column.headerName ?? columnId}</span>
-                        <input
-                          checked={!hiddenColumnIds.includes(columnId)}
-                          className="h-4 w-4 accent-zinc-950"
-                          onChange={(event) =>
-                            gridRef.current?.api.setColumnsVisible(
-                              [columnId],
-                              event.target.checked,
-                            )
+                        if (
+                          Number.isInteger(nextDaysToFetch) &&
+                          nextDaysToFetch >= 1 &&
+                          nextDaysToFetch <= 100
+                        ) {
+                          if (daysToFetchCookieName) {
+                            saveDaysToFetch(
+                              daysToFetchCookieName,
+                              nextDaysToFetch,
+                            );
                           }
-                          type="checkbox"
+
+                          setDaysToFetch(nextDaysToFetch);
+                          setDaysDialogOpen(false);
+                        }
+                      }}
+                    >
+                      <label className="grid gap-2 text-sm">
+                        <span>Days (1 to 100)</span>
+                        <Input
+                          max={100}
+                          min={1}
+                          onChange={(event) =>
+                            setDaysInput(event.target.value)
+                          }
+                          required
+                          step={1}
+                          type="number"
+                          value={daysInput}
                         />
                       </label>
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex justify-end">
                         <Button
-                          className="w-16"
-                          size="sm"
-                          type="button"
-                          variant={
-                            pinnedColumnIds.left.includes(columnId)
-                              ? "default"
-                              : "outline"
+                          disabled={
+                            !Number.isInteger(Number(daysInput)) ||
+                            Number(daysInput) < 1 ||
+                            Number(daysInput) > 100
                           }
-                          onClick={() =>
-                            gridRef.current?.api.setColumnsPinned(
-                              [columnId],
-                              "left",
-                            )
-                          }
+                          type="submit"
                         >
-                          Left
-                        </Button>
-                        <Button
-                          className="w-16"
-                          size="sm"
-                          type="button"
-                          variant={
-                            pinnedColumnIds.right.includes(columnId)
-                              ? "default"
-                              : "outline"
-                          }
-                          onClick={() =>
-                            gridRef.current?.api.setColumnsPinned(
-                              [columnId],
-                              "right",
-                            )
-                          }
-                        >
-                          Right
-                        </Button>
-                        <Button
-                          className="w-20"
-                          size="sm"
-                          type="button"
-                          variant={
-                            pinnedColumnIds.left.includes(columnId) ||
-                            pinnedColumnIds.right.includes(columnId)
-                              ? "outline"
-                              : "default"
-                          }
-                          onClick={() =>
-                            gridRef.current?.api.setColumnsPinned(
-                              [columnId],
-                              null,
-                            )
-                          }
-                        >
-                          None
+                          Save
                         </Button>
                       </div>
-                    </div>,
-                  ];
-                })}
-              </div>
-              <div className="flex justify-end">
-                <DialogClose asChild>
-                  <Button type="button" variant="outline">
-                    Close
+                    </form>
+                  </DialogContent>
+                </Dialog>
+                <Dialog
+                  open={columnDialogOpen}
+                  onOpenChange={setColumnDialogOpen}
+                >
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                    onClick={() => setColumnDialogOpen(true)}
+                  >
+                    Columns
                   </Button>
-                </DialogClose>
-              </div>
-            </DialogContent>
-          </Dialog>
-          <Button
-            size="sm"
-            type="button"
-            variant="outline"
-            onClick={resetTableState}
-          >
-            Reset table state
-          </Button>
-          {ignoredOrdersHref ? (
-            <Link
-              className={buttonVariants({ size: "sm", variant: "outline" })}
-              href={ignoredOrdersHref}
-            >
-              Show ignored orders
-            </Link>
-          ) : null}
+                  <DialogContent className="max-w-2xl border-zinc-200 bg-white text-zinc-950 shadow-2xl">
+                    <DialogHeader>
+                      <DialogTitle>Select columns</DialogTitle>
+                    </DialogHeader>
+                    <div className="grid gap-3">
+                      {columns.flatMap((column) => {
+                        const columnId = getColumnDefinitionId(column);
+
+                        if (!columnId) {
+                          return [];
+                        }
+
+                        return [
+                          <div
+                            className="grid gap-3 rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm sm:grid-cols-[1fr_auto_auto]"
+                            key={columnId}
+                          >
+                            <label className="flex items-center justify-between gap-3">
+                              <span>{column.headerName ?? columnId}</span>
+                              <input
+                                checked={!hiddenColumnIds.includes(columnId)}
+                                className="h-4 w-4 accent-zinc-950"
+                                onChange={(event) =>
+                                  gridRef.current?.api.setColumnsVisible(
+                                    [columnId],
+                                    event.target.checked,
+                                  )
+                                }
+                                type="checkbox"
+                              />
+                            </label>
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                className="w-16"
+                                size="sm"
+                                type="button"
+                                variant={
+                                  pinnedColumnIds.left.includes(columnId)
+                                    ? "default"
+                                    : "outline"
+                                }
+                                onClick={() =>
+                                  gridRef.current?.api.setColumnsPinned(
+                                    [columnId],
+                                    "left",
+                                  )
+                                }
+                              >
+                                Left
+                              </Button>
+                              <Button
+                                className="w-16"
+                                size="sm"
+                                type="button"
+                                variant={
+                                  pinnedColumnIds.right.includes(columnId)
+                                    ? "default"
+                                    : "outline"
+                                }
+                                onClick={() =>
+                                  gridRef.current?.api.setColumnsPinned(
+                                    [columnId],
+                                    "right",
+                                  )
+                                }
+                              >
+                                Right
+                              </Button>
+                              <Button
+                                className="w-20"
+                                size="sm"
+                                type="button"
+                                variant={
+                                  pinnedColumnIds.left.includes(columnId) ||
+                                  pinnedColumnIds.right.includes(columnId)
+                                    ? "outline"
+                                    : "default"
+                                }
+                                onClick={() =>
+                                  gridRef.current?.api.setColumnsPinned(
+                                    [columnId],
+                                    null,
+                                  )
+                                }
+                              >
+                                None
+                              </Button>
+                            </div>
+                          </div>,
+                        ];
+                      })}
+                    </div>
+                    <div className="flex justify-end">
+                      <DialogClose asChild>
+                        <Button type="button" variant="outline">
+                          Close
+                        </Button>
+                      </DialogClose>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  onClick={resetTableState}
+                >
+                  Reset table state
+                </Button>
+                {ignoredOrdersHref ? (
+                  <Link
+                    className={buttonVariants({
+                      size: "sm",
+                      variant: "outline",
+                    })}
+                    href={ignoredOrdersHref}
+                  >
+                    Show ignored orders
+                  </Link>
+                ) : null}
+                {allOrdersLookupHref ? (
+                  <Link
+                    className={buttonVariants({
+                      size: "sm",
+                      variant: "outline",
+                    })}
+                    href={allOrdersLookupHref}
+                  >
+                    All orders lookup
+                  </Link>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
       {isError ? (
         <div className="py-8 text-sm text-destructive">{error.message}</div>
-      ) : (
+      ) : !searchOnly || hasSubmittedSearch ? (
         <div
           className={
             autoHeight
@@ -1029,14 +1105,16 @@ function LegacyTempOrdersGrid({
           {!isFetching && orders.length === 0 ? (
             <div className="pointer-events-none absolute inset-x-0 top-32 z-10 flex justify-center">
               <div className="rounded-md border border-zinc-200 bg-white px-4 py-2 text-sm text-zinc-700 shadow-sm">
-                {ignored
+                {searchOnly
+                  ? "No orders matched your search."
+                  : ignored
                   ? "No ignored orders for the selected duration."
                   : "No orders for the selected duration."}
               </div>
             </div>
           ) : null}
         </div>
-      )}
+      ) : null}
       <Dialog
         open={jsonDialog !== null}
         onOpenChange={(open) => {
@@ -1136,6 +1214,7 @@ export function RecentLegacyTempOrdersTable({
           setOrderToIgnore(order);
         }}
         ignoredOrdersHref="/ignored-orders"
+        allOrdersLookupHref="/all-orders"
       />
       <Dialog
         open={orderToIgnore !== null}
@@ -1235,6 +1314,20 @@ export function IgnoredLegacyTempOrdersTable({
           {updateOrderIgnoredStateMutation.error.message}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+export function AllLegacyTempOrdersLookupTable() {
+  "use no memo";
+
+  return (
+    <div className="w-full">
+      <LegacyTempOrdersGrid
+        title="All orders lookup"
+        initialDaysToFetch={1}
+        searchOnly
+      />
     </div>
   );
 }
