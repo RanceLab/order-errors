@@ -2,9 +2,12 @@
 
 import {
   type ColDef,
+  type FilterChangedEvent,
+  type GridApi,
   type GridState,
   type GridReadyEvent,
   type ICellRendererParams,
+  type ModelUpdatedEvent,
   type StateUpdatedEvent,
   type ValueFormatterParams,
   type ValueGetterParams,
@@ -294,6 +297,7 @@ function DetailGrid({
 
   return (
     <AgGridReact<DetailGridRow>
+      cellSelection
       columnDefs={columnDefs}
       defaultColDef={detailGridDefaultColumnDefinition}
       domLayout="autoHeight"
@@ -491,6 +495,10 @@ function LegacyTempOrdersGrid({
   const [daysInput, setDaysInput] = useState(String(initialDaysToFetch));
   const [daysDialogOpen, setDaysDialogOpen] = useState(false);
   const [columnDialogOpen, setColumnDialogOpen] = useState(false);
+  const [filteredOrderCount, setFilteredOrderCount] = useState<
+    number | undefined
+  >(undefined);
+  const [isFilterActive, setIsFilterActive] = useState(false);
   const [jsonDialog, setJsonDialog] = useState<{
     data: object;
     title: string;
@@ -680,6 +688,16 @@ function LegacyTempOrdersGrid({
     [orderActionLabel, onOrderAction],
   );
 
+  const updateFilterCounts = useCallback(
+    (api: GridApi<LegacyTempOrderIssue>) => {
+      setFilteredOrderCount(api.getDisplayedRowCount());
+      setIsFilterActive(
+        api.isAnyFilterPresent() || api.getAdvancedFilterModel() !== null,
+      );
+    },
+    [],
+  );
+
   const handleGridReady = useCallback(
     (event: GridReadyEvent<LegacyTempOrderIssue>) => {
       const columnState = event.api.getColumnState();
@@ -697,8 +715,23 @@ function LegacyTempOrdersGrid({
           .filter((columnStateItem) => columnStateItem.pinned === "right")
           .map((columnStateItem) => columnStateItem.colId),
       });
+      updateFilterCounts(event.api);
     },
-    [],
+    [updateFilterCounts],
+  );
+
+  const handleFilterChanged = useCallback(
+    (event: FilterChangedEvent<LegacyTempOrderIssue>) => {
+      updateFilterCounts(event.api);
+    },
+    [updateFilterCounts],
+  );
+
+  const handleModelUpdated = useCallback(
+    (event: ModelUpdatedEvent<LegacyTempOrderIssue>) => {
+      updateFilterCounts(event.api);
+    },
+    [updateFilterCounts],
   );
 
   const handleStateUpdated = useCallback(
@@ -721,14 +754,21 @@ function LegacyTempOrdersGrid({
       left: [],
       right: [],
     });
+    setFilteredOrderCount(undefined);
+    setIsFilterActive(false);
     setGridKey((currentGridKey) => currentGridKey + 1);
   };
+
+  const displayedOrderCount = filteredOrderCount ?? orders.length;
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold leading-none">
-          {title} ({orders.length})
+          {title}{" "}
+          {isFilterActive
+            ? `(${displayedOrderCount} filtered / ${orders.length} total)`
+            : `(${orders.length} total)`}
         </h2>
         <div className="flex items-center gap-3">
           <span className="text-xs text-muted-foreground">
@@ -942,6 +982,7 @@ function LegacyTempOrdersGrid({
           }
         >
           <AgGridReact
+            cellSelection
             key={gridKey}
             ref={gridRef}
             columnDefs={columns}
@@ -952,7 +993,9 @@ function LegacyTempOrdersGrid({
             enableAdvancedFilter
             initialState={gridInitialState}
             masterDetail
+            onFilterChanged={handleFilterChanged}
             onGridReady={handleGridReady}
+            onModelUpdated={handleModelUpdated}
             onStateUpdated={handleStateUpdated}
             overlayNoRowsTemplate={
               ignored
